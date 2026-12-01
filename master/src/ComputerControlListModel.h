@@ -68,6 +68,7 @@ private:
 	static QString computerStateDescription(const ComputerControlInterface::Pointer& controlInterface);
 	static QString userInformation(const ComputerControlInterface::Pointer& controlInterface);
 	static QString activeFeaturesInformation(const ComputerControlInterface::Pointer& controlInterface);
+	static QString serverVersionInformation(const ComputerControlInterface::Pointer& controlInterface);
 
 	VeyonMaster* m_master;
 
