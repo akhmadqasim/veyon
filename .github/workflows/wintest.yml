@@ -1,99 +1,27 @@
-name: wintest
+name: vstest
 on:
   push:
-    branches: [win-test-base]
-  workflow_dispatch:
+    branches: [vs-test]
 jobs:
-  build:
+  t:
     runs-on: windows-latest
     defaults:
       run:
         shell: msys2 {0}
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
           update: true
           install: >-
-            git
-            mingw-w64-ucrt-x86_64-toolchain
-            mingw-w64-ucrt-x86_64-cmake
-            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-qt6-base
-            mingw-w64-ucrt-x86_64-qt6-tools
-            mingw-w64-ucrt-x86_64-qt6-5compat
-            mingw-w64-ucrt-x86_64-qca-qt6
-            mingw-w64-ucrt-x86_64-openssl
-            mingw-w64-ucrt-x86_64-libjpeg-turbo
-            mingw-w64-ucrt-x86_64-libpng
-            mingw-w64-ucrt-x86_64-lzo2
-            mingw-w64-ucrt-x86_64-zlib
-            mingw-w64-ucrt-x86_64-openldap
-            mingw-w64-ucrt-x86_64-libvncserver
-      - name: Configure
-        run: |
-          sh .ci/common/strip-ultravnc-sources.sh || true
-          cat > "$PWD/fixups.h" <<'HDR'
-          #ifdef __cplusplus
-          #ifndef NOMINMAX
-          #define NOMINMAX
-          #endif
-          #undef _WIN32_WINNT
-          #define _WIN32_WINNT 0x0A00
-          #include <winsock2.h>
-          #include <ws2tcpip.h>
-          #include <windows.h>
-          #include <excpt.h>
-          #include <sddl.h>
-          #include <wtsapi32.h>
-          #if __has_include(<QtCore/QtCore>)
-          #include <QtCore/QtCore>
-          #endif
-          #endif
-          HDR
-          sed -i 's/^          //' fixups.h
-          git clone --depth 1 https://github.com/oblitum/Interception.git /tmp/icp
-          ls /tmp/icp/library
-          sed -i "s/__declspec(dll[a-z]*)//g;s/__attribute__((dll[a-z]*))//g" /tmp/icp/library/interception.h
-          cp /tmp/icp/library/interception.h /ucrt64/include/
-          gcc -c /tmp/icp/library/interception.c -o /tmp/interception.o
-          ar rcs /ucrt64/lib/libinterception.a /tmp/interception.o
-          cat > /tmp/guids.c <<'GUIDS'
-          #include <windows.h>
-          #include <initguid.h>
-          DEFINE_GUID(CLSID_NetFwRule,0x2C5BC43E,0x3369,0x4C33,0xAB,0x0C,0xBE,0x94,0x69,0x67,0x7A,0xF4);
-          DEFINE_GUID(CLSID_NetFwPolicy2,0xE2B3C97F,0x6AE1,0x41AC,0x81,0x7A,0xF6,0xF9,0x21,0x66,0xD7,0xDD);
-          DEFINE_GUID(IID_INetFwRule,0xAF230D27,0xBABA,0x4E42,0xAC,0xED,0xF5,0x24,0xF2,0x2C,0xFC,0xE2);
-          DEFINE_GUID(IID_INetFwPolicy2,0x98325047,0xC671,0x4174,0x8D,0x81,0xDE,0xFC,0xD3,0xF0,0x31,0x86);
-          GUIDS
-          gcc -c /tmp/guids.c -o /tmp/guids.o
-          ar rcs /ucrt64/lib/libnetfwguids.a /tmp/guids.o
-          grep -rl Werror --include=CMakeLists.txt --include=*.cmake . | xargs -r sed -i 's/-Werror//g'
-          sed -i '/ultravnc-builtin/d' plugins/vncserver/CMakeLists.txt
-          rm -rf plugins/filetransfer
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DWITH_WEBAPI=OFF -DWITH_TRANSLATIONS=OFF -DWITH_TESTS=OFF \
-            -DCMAKE_CXX_FLAGS="-Wno-cpp -include $(cygpath -m $PWD)/fixups.h" -DCMAKE_C_FLAGS="-Wno-cpp" -DCMAKE_CXX_STANDARD_LIBRARIES="-lnetfwguids -luuid -lole32 -loleaut32" -DWITH_LTO=OFF -DWITH_UNITY_BUILD=OFF -DWITH_PCH=OFF
-      - name: Build
-        run: cmake --build build -j4 -- -k 0 || true
-      - name: Package
-        run: |
-          mkdir -p out/plugins
-          find build -name "*.exe" -o -name "*.dll" | head -80
-          find build -maxdepth 2 -name "veyon-*.exe" -exec cp {} out/ \;
-          cp build/core/veyon-core.dll out/
-          find build/plugins -name "*.dll" -exec cp {} out/plugins/ \; || true
-          cd out
-          windeployqt6 --no-translations veyon-configurator.exe || true
-          windeployqt6 --no-translations veyon-master.exe || true
-          for f in *.exe veyon-core.dll plugins/*.dll; do ldd $f | grep -i ucrt64 | awk '{print $3}'; done | sort -u | xargs -I{} cp -n {} .
-          mkdir -p crypto && cp /ucrt64/share/qt6/plugins/crypto/libqca-ossl.dll crypto/
-          ls -R .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: veyon-win
-          path: out
+      - run: |
+          cp core/src/VariantStream.h core/src/VariantStream.cpp vstest/
+          cd vstest
+          for t in t t2; do
+            g++ -std=c++20 -I. $(pkg-config --cflags Qt6Core) $t.cpp VariantStream.cpp $(pkg-config --libs Qt6Core) -o $t.exe
+            ./$t.exe 2>&1
+          done
