@@ -48,6 +48,12 @@ LockWidget::LockWidget(Mode mode, const QPixmap& background, QWidget* parent) :
 	windowHandle()->setScreen(leftMostScreen);
 	setFixedSize(leftMostScreen->virtualSize());
 
+	if (mode == BackgroundPixmap &&
+		(m_background.width() > width() || m_background.height() > height()))
+	{
+		m_background = m_background.scaled(size(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+	}
+
 	VeyonCore::platform().coreFunctions().raiseWindow(this, true);
 #ifdef Q_OS_LINUX
 	showFullScreen();

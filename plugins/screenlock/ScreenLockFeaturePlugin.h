@@ -4,8 +4,10 @@
 #pragma once
 
 #include "FeatureProviderInterface.h"
+#include "ScreenLockConfiguration.h"
 
 class LockWidget;
+class QPixmap;
 
 class ScreenLockFeaturePlugin : public QObject, FeatureProviderInterface, PluginInterface
 {
@@ -66,9 +68,13 @@ private:
 		StopLock
 	};
 
+	QPixmap backgroundPixmap() const;
+
 	const Feature m_screenLockFeature;
 	const Feature m_lockInputDevicesFeature;
 	const FeatureList m_features;
+
+	ScreenLockConfiguration m_configuration;
 
 	LockWidget* m_lockWidget;
 };

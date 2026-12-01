@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <QCoreApplication>
+#include <QPixmap>
 
 #include "ComputerControlInterface.h"
 #include "FeatureWorkerManager.h"
+#include "Filesystem.h"
 #include "LockWidget.h"
 #include "PlatformCoreFunctions.h"
 #include "PlatformInputDeviceFunctions.h"
@@ -35,6 +37,7 @@ ScreenLockFeaturePlugin::ScreenLockFeaturePlugin(QObject* parent) :
 								 "In this mode all input devices are locked while the desktop is still visible."),
 							  QStringLiteral(":/screenlock/system-lock-screen.png")),
 	m_features({m_screenLockFeature, m_lockInputDevicesFeature}),
+	m_configuration(&VeyonCore::config()),
 	m_lockWidget(nullptr)
 {
 	if (VeyonCore::component() == VeyonCore::Component::Service)
@@ -147,7 +150,7 @@ bool ScreenLockFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
 				}
 
 				m_lockWidget = new LockWidget(mode,
-											  QPixmap(QStringLiteral(":/screenlock/locked-screen-background.png")));
+											  mode == LockWidget::BackgroundPixmap ? backgroundPixmap() : QPixmap());
 			}
 			return true;
 
@@ -168,3 +171,27 @@ bool ScreenLockFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
 
 	return false;
 }
+
+
+
+QPixmap ScreenLockFeaturePlugin::backgroundPixmap() const
+{
+	const auto backgroundImage = m_configuration.backgroundImage();
+	if (backgroundImage.isEmpty() == false)
+	{
+		const auto backgroundImagePath = VeyonCore::filesystem().expandPath(backgroundImage);
+		const QPixmap pixmap(backgroundImagePath);
+		if (pixmap.isNull() == false)
+		{
+			return pixmap;
+		}
+
+		vWarning() << "failed to load background image" << backgroundImagePath;
+	}
+
+	return QPixmap(QStringLiteral(":/screenlock/locked-screen-background.png"));
+}
+
+
+
+IMPLEMENT_CONFIG_PROXY(ScreenLockConfiguration)
