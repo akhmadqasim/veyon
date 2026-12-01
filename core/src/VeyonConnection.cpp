@@ -246,6 +246,15 @@ rfbBool VeyonConnection::handleSecTypeVeyon(rfbClient* client, uint32_t authSche
 		return FALSE;
 	}
 
+	// never perform logon authentication without logon credentials (e.g. key file authentication configured
+	// but only logon authentication offered) - repeated attempts with an empty password lock out user accounts
+	if (chosenAuthType == RfbVeyonAuth::Logon &&
+		connection->authenticationCredentials().hasCredentials(AuthenticationCredentials::Type::UserLogon) == false)
+	{
+		vWarning() << QThread::currentThreadId() << "logon authentication chosen but no logon credentials available";
+		return FALSE;
+	}
+
 	switch (chosenAuthType)
 	{
 	case RfbVeyonAuth::KeyFile:

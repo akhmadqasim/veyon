@@ -191,6 +191,14 @@ VncServerClient::AuthState ServerAuthenticationManager::performLogonAuthenticati
 			return VncServerClient::AuthState::Failed;
 		}
 
+		// clients without logon credentials (e.g. older ones configured for key file authentication) send
+		// an empty password - don't let repeated attempts lock out the user account
+		if (decryptedPassword.isEmpty())
+		{
+			vWarning() << "rejecting empty password for user" << client->username();
+			return VncServerClient::AuthState::Failed;
+		}
+
 		vInfo() << "authenticating user" << client->username();
 
 		if (VeyonCore::platform().userFunctions().authenticate(client->username(), decryptedPassword))
