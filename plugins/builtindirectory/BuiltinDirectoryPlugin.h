@@ -112,6 +112,8 @@ private:
 
 	NetworkObject findNetworkObject(const QString& uidOrName) const;
 
+	NetworkObject findLocation(const QString& uidOrName) const;
+
 	static NetworkObject toNetworkObject(const QString& line, const QString& regExWithVariables, QString& location);
 	static QString toFormattedString(const NetworkObject& networkObject, const QString& formatString, const QString& location);
 
