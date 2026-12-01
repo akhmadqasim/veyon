@@ -674,6 +674,13 @@
            </widget>
           </item>
           <item>
+           <widget class="QCheckBox" name="hideToolBar">
+            <property name="text">
+             <string>Hide toolbar</string>
+            </property>
+           </widget>
+          </item>
+          <item>
            <widget class="QCheckBox" name="expandLocations">
             <property name="text">
              <string>Always expand all locations</string>
@@ -857,6 +864,7 @@
   <tabstop>hideOwnSession</tabstop>
   <tabstop>hideEmptyLocations</tabstop>
   <tabstop>hideComputerFilter</tabstop>
+  <tabstop>hideToolBar</tabstop>
   <tabstop>expandLocations</tabstop>
   <tabstop>enforceSelectedModeForClients</tabstop>
   <tabstop>confirmUnsafeActions</tabstop>

@@ -246,6 +246,7 @@ MainWindow::MainWindow(VeyonMaster& masterCore, QWidget* parent) :
 	// create the main toolbar
 	ui->toolBar->layout()->setSpacing(2);
 	ui->toolBar->toggleViewAction()->setEnabled(false);
+	ui->toolBar->setHidden(VeyonCore::config().hideToolBar());
 
 	addToolBar(Qt::TopToolBarArea, ui->toolBar);
 
