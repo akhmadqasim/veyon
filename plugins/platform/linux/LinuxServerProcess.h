@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QProcess>
+#include <QTimer>
 
 #include "LinuxSessionFunctions.h"
 #include "LinuxUserFunctions.h"
@@ -46,9 +47,13 @@ private:
 	static constexpr auto ServerTerminateTimeout = 3000;
 	static constexpr auto ServerKillTimeout = 3000;
 	static constexpr auto ServerWaitSleepInterval = 100;
+	static constexpr auto CredentialsLookupRetryInterval = 5000;
 
 	const QString m_sessionPath;
 	int m_sessionId;
 	const LinuxSessionFunctions::Type m_sessionType;
 	LinuxUserFunctions::UserId m_sessionUserId{LinuxUserFunctions::InvalidUserId};
+	std::optional<LinuxUserFunctions::Credentials> m_sessionUserCredentials{};
+	bool m_runningAsRoot{false};
+	QTimer m_credentialsLookupRetryTimer{this};
 };

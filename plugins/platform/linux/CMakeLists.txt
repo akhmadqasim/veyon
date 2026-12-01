@@ -65,6 +65,9 @@ set_source_files_properties(LinuxCoreFunctions.cpp PROPERTIES SKIP_UNITY_BUILD_I
 
 target_include_directories(linux-platform PRIVATE ../common)
 
+# child process modifiers must not trigger lazy symbol binding (see LinuxUserFunctions::setChildProcessCredentials())
+target_link_options(linux-platform PRIVATE LINKER:-z,now)
+
 target_link_libraries(linux-platform PRIVATE
 	Qt${QT_MAJOR_VERSION}::DBus
 	Qt${QT_MAJOR_VERSION}::Network

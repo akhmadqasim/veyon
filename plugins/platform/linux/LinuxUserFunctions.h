@@ -9,7 +9,9 @@
 #include "LogonHelper.h"
 #include "PlatformUserFunctions.h"
 
+#include <optional>
 #include <pwd.h>
+#include <vector>
 
 // clazy:excludeall=copyable-polymorphic
 
@@ -21,6 +23,15 @@ public:
 
 	static constexpr UserId InvalidUserId = -1;
 	static constexpr GroupId InvalidGroupId = -1;
+
+	// exit code of child processes whose credentials could not be set
+	static constexpr auto ChildProcessCredentialsFailureExitCode = 127;
+
+	struct Credentials {
+		UserId userId{InvalidUserId};
+		GroupId groupId{InvalidGroupId};
+		std::vector<GroupId> supplementaryGroupIds{};
+	};
 
 	QString queryCurrentUserProperty(UserProperty property) override;
 
@@ -38,6 +49,8 @@ public:
 
 	static UserId userIdFromName(const QString& username);
 	static GroupId userGroupIdFromName(const QString& username);
+	static std::optional<Credentials> userCredentials(UserId userId);
+	static void setChildProcessCredentials(const Credentials& credentials, bool exitOnFailure) noexcept;
 
 	static bool setUserEnvironment(QProcessEnvironment& environment, UserId userId);
 

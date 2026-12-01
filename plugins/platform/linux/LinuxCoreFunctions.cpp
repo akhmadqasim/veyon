@@ -15,7 +15,6 @@
 #include <QStandardPaths>
 #include <QWidget>
 
-#include <grp.h>
 #include <unistd.h>
 #ifdef HAVE_LIBPROCPS
 #include <proc/readproc.h>
@@ -401,20 +400,12 @@ bool LinuxCoreFunctions::runProgramAsUser(const QString& program, const QStringL
 		return false;
 	}
 
-	const auto adjustChildProcessPrivileges = [uid, gid]() {
-		const auto isRoot = getuid() == 0 || geteuid() == 0;
-		if (setgroups(0, nullptr) != 0 && isRoot)
-		{
-			qFatal("Could not drop all supplementary groups for child process!");
-		}
-		if (setgid(gid) != 0 && isRoot)
-		{
-			qFatal("Could not set GID for child process!");
-		}
-		if (setuid(uid) != 0 && isRoot)
-		{
-			qFatal("Could not set UID for child process!");
-		}
+	// drop all supplementary groups
+	const LinuxUserFunctions::Credentials credentials{uid, gid, {}};
+	const auto isRoot = isRunningAsAdmin();
+
+	const auto adjustChildProcessPrivileges = [credentials, isRoot]() {
+		LinuxUserFunctions::setChildProcessCredentials(credentials, isRoot);
 	};
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -456,6 +447,15 @@ bool LinuxCoreFunctions::runProgramAsUser(const QString& program, const QStringL
 		});
 	}
 
+	// the child process can't log failures while dropping privileges
+	QObject::connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), process,
+					 [program, isRoot](int exitCode, QProcess::ExitStatus exitStatus) {
+		if (isRoot && exitStatus == QProcess::NormalExit &&
+			exitCode == LinuxUserFunctions::ChildProcessCredentialsFailureExitCode)
+		{
+			vCritical() << program << "possibly failed to switch to the target user (exit code" << exitCode << ")";
+		}
+	});
 	QObject::connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), &QProcess::deleteLater);
 	process->start(program, parameters);
 

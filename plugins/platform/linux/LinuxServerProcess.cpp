@@ -7,8 +7,6 @@
 #include <QFileInfo>
 
 #include <csignal>
-#include <grp.h>
-#include <pwd.h>
 #ifdef HAVE_LIBPROCPS
 #include <proc/readproc.h>
 #endif
@@ -36,6 +34,22 @@ LinuxServerProcess::LinuxServerProcess(const QProcessEnvironment& processEnviron
 	m_sessionUserId(sessionUserId)
 {
 	setProcessEnvironment(processEnvironment);
+
+	m_credentialsLookupRetryTimer.setInterval(CredentialsLookupRetryInterval);
+	m_credentialsLookupRetryTimer.setSingleShot(true);
+	connect(&m_credentialsLookupRetryTimer, &QTimer::timeout, this, &LinuxServerProcess::start);
+
+	// the child process can't log failures while dropping privileges
+	connect(this, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+			[this](int exitCode, QProcess::ExitStatus exitStatus) {
+		if (m_sessionUserCredentials.has_value() && m_runningAsRoot &&
+			exitStatus == QProcess::NormalExit &&
+			exitCode == LinuxUserFunctions::ChildProcessCredentialsFailureExitCode)
+		{
+			vCritical() << "server for session" << m_sessionPath
+						<< "possibly failed to switch to the session user (exit code" << exitCode << ")";
+		}
+	});
 }
 
 
@@ -72,6 +86,21 @@ void LinuxServerProcess::start()
 		{
 			vCritical() << "failed to determine user ID of session user for" << m_sessionPath;
 		}
+		else
+		{
+			// look up all credentials here since this is not possible in the child process (modifier)
+			m_sessionUserCredentials = LinuxUserFunctions::userCredentials(m_sessionUserId);
+			if (m_sessionUserCredentials.has_value() == false)
+			{
+				// e.g. directory service temporarily not available
+				vCritical() << "failed to determine credentials of session user for" << m_sessionPath
+							<< "- retrying to start server later";
+				m_credentialsLookupRetryTimer.start();
+				return;
+			}
+		}
+
+		m_runningAsRoot = VeyonCore::platform().coreFunctions().isRunningAsAdmin();
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 		setChildProcessModifier([this] { setProcessUserId(); });
@@ -164,6 +193,8 @@ void LinuxServerProcess::start()
 
 void LinuxServerProcess::stop()
 {
+	m_credentialsLookupRetryTimer.stop();
+
 	const auto sendSignalRecursively = [](pid_t pid, int sig) {
 		if (pid > 0)
 		{
@@ -223,24 +254,9 @@ void LinuxServerProcess::stop()
 
 void LinuxServerProcess::setProcessUserId()
 {
-	if (m_sessionUserId != LinuxUserFunctions::InvalidUserId)
+	// called in the child process - see LinuxUserFunctions::setChildProcessCredentials()
+	if (m_sessionUserCredentials.has_value())
 	{
-		// Look up the user's full credential data before dropping privileges
-		const auto pw_entry = getpwuid(m_sessionUserId);
-		if (pw_entry != nullptr)
-		{
-			// Set supplementary groups first (needs EUID=root)
-			initgroups(pw_entry->pw_name, pw_entry->pw_gid);
-			// Set primary group GID
-			if (setgid(pw_entry->pw_gid) != 0)
-			{
-				vCritical() << "failed to set GID";
-			}
-		}
-		// Set UID last — after this the process has no more root privileges
-		if (setuid(m_sessionUserId) != 0)
-		{
-			vCritical() << "failed to set UID";
-		}
+		LinuxUserFunctions::setChildProcessCredentials(*m_sessionUserCredentials, m_runningAsRoot);
 	}
 }

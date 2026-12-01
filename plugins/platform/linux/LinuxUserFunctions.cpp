@@ -26,6 +26,7 @@
 #include <cstring>
 #include <grp.h>
 #include <pwd.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #include <vector>
 
@@ -153,6 +154,80 @@ QStringList LinuxUserFunctions::userGroups(bool queryDomainGroups)
 
 
 
+// looks up the password database entry of the given user; the string members of the entry
+// point into the given buffer
+static bool lookUpPasswordEntry(LinuxUserFunctions::UserId userId, struct passwd* pwEntry, QByteArray* buffer)
+{
+	const auto suggestedBufferSize = sysconf(_SC_GETPW_R_SIZE_MAX);
+	buffer->resize(suggestedBufferSize > 0 ? int(suggestedBufferSize) : 16384);
+
+	struct passwd* result = nullptr;
+	int error = 0;
+	while ((error = getpwuid_r(userId, pwEntry, buffer->data(), size_t(buffer->size()), &result)) == ERANGE &&
+		   buffer->size() < 1024 * 1024)
+	{
+		buffer->resize(buffer->size() * 2);
+	}
+
+	if (error != 0 || result == nullptr)
+	{
+		vWarning() << "could not look up user with ID" << userId << "-" << (error != 0 ? strerror(error) : "user not found");
+		return false;
+	}
+
+	return true;
+}
+
+
+
+// returns the IDs of all groups the given user is a member of (including the primary group) or
+// an empty list on failure
+static std::vector<gid_t> groupIdsOfUser(const char* username, gid_t primaryGroupId)
+{
+	static constexpr int MaxGroupCount = 65536;
+	std::vector<gid_t> groupIds(64);
+	auto groupCount = int(groupIds.size());
+	while (getgrouplist(username, primaryGroupId, groupIds.data(), &groupCount) < 0)
+	{
+		// not all implementations report the required size
+		groupCount = std::max(groupCount, int(groupIds.size()) * 2);
+		if (groupCount > MaxGroupCount)
+		{
+			return {};
+		}
+		groupIds.resize(groupCount);
+	}
+
+	groupIds.resize(groupCount);
+
+	return groupIds;
+}
+
+
+
+// looks up primary and supplementary groups of the given user - has to be called in the parent
+// process since the lookups load NSS modules and thus must not happen in a child process modifier
+std::optional<LinuxUserFunctions::Credentials> LinuxUserFunctions::userCredentials(UserId userId)
+{
+	QByteArray buffer;
+	struct passwd pwEntry{};
+	if (lookUpPasswordEntry(userId, &pwEntry, &buffer) == false)
+	{
+		return std::nullopt;
+	}
+
+	auto groupIds = groupIdsOfUser(pwEntry.pw_name, pwEntry.pw_gid);
+	if (groupIds.empty())
+	{
+		vWarning() << "could not look up groups of user with ID" << userId;
+		return std::nullopt;
+	}
+
+	return Credentials{userId, pwEntry.pw_gid, std::move(groupIds)};
+}
+
+
+
 QStringList LinuxUserFunctions::groupsOfUser(const QString& username, bool queryDomainGroups)
 {
 	Q_UNUSED(queryDomainGroups)
@@ -165,25 +240,10 @@ QStringList LinuxUserFunctions::groupsOfUser(const QString& username, bool query
 	const auto pw_entry = getpwnam(user.constData());
 	if (pw_entry)
 	{
-		static constexpr int MaxGroupCount = 65536;
-		const auto primaryGroupId = pw_entry->pw_gid;
-		std::vector<gid_t> groupIds(64);
-		auto groupCount = int(groupIds.size());
-		while (getgrouplist(user.constData(), primaryGroupId, groupIds.data(), &groupCount) < 0)
+		const auto groupIds = groupIdsOfUser(user.constData(), pw_entry->pw_gid);
+		for (const auto groupId : groupIds)
 		{
-			// not all implementations report the required size
-			groupCount = std::max(groupCount, int(groupIds.size()) * 2);
-			if (groupCount > MaxGroupCount)
-			{
-				groupCount = 0;
-				break;
-			}
-			groupIds.resize(groupCount);
-		}
-
-		for (int i = 0; i < groupCount; ++i)
-		{
-			const auto gr_entry = getgrgid(groupIds[i]);
+			const auto gr_entry = getgrgid(groupId);
 			if (gr_entry && gr_entry->gr_name)
 			{
 				groupList.append(QString::fromUtf8(gr_entry->gr_name)); // clazy:exclude=reserve-candidates
@@ -433,25 +493,51 @@ LinuxUserFunctions::GroupId LinuxUserFunctions::userGroupIdFromName(const QStrin
 
 
 
+// Drops privileges in a child process modifier. Qt 6.4 and 6.5 run the modifier in a child
+// sharing its memory with the (multi-threaded) parent process (CLONE_VM), so only raw system
+// calls are allowed here: no memory allocation, no logging, no NSS lookups and none of the glibc
+// setgroups()/setgid()/setuid() wrappers (they synchronize credentials across all threads).
+void LinuxUserFunctions::setChildProcessCredentials(const Credentials& credentials, bool exitOnFailure) noexcept
+{
+#ifdef SYS_setgroups32
+	static constexpr auto SetGroups = SYS_setgroups32;
+#else
+	static constexpr auto SetGroups = SYS_setgroups;
+#endif
+#ifdef SYS_setgid32
+	static constexpr auto SetGid = SYS_setgid32;
+#else
+	static constexpr auto SetGid = SYS_setgid;
+#endif
+#ifdef SYS_setuid32
+	static constexpr auto SetUid = SYS_setuid32;
+#else
+	static constexpr auto SetUid = SYS_setuid;
+#endif
+
+	// supplementary groups first (requires root privileges), the user ID last
+	const auto setGroupsFailed =
+		syscall(SetGroups, credentials.supplementaryGroupIds.size(), credentials.supplementaryGroupIds.data()) != 0;
+	const auto setGidFailed = syscall(SetGid, credentials.groupId) != 0;
+	const auto setUidFailed = syscall(SetUid, credentials.userId) != 0;
+
+	if ((setGroupsFailed || setGidFailed || setUidFailed) && exitOnFailure)
+	{
+		// never run the program with the privileges of the parent process
+		_exit(ChildProcessCredentialsFailureExitCode);
+	}
+}
+
+
+
 // sets HOME, USER, LOGNAME and SHELL from the password database and removes XDG base directory
 // variables which point outside the user's home directory
 bool LinuxUserFunctions::setUserEnvironment(QProcessEnvironment& environment, UserId userId)
 {
-	const auto suggestedBufferSize = sysconf(_SC_GETPW_R_SIZE_MAX);
-	QByteArray buffer(suggestedBufferSize > 0 ? int(suggestedBufferSize) : 16384, Qt::Uninitialized);
-
+	QByteArray buffer;
 	struct passwd pwEntry{};
-	struct passwd* result = nullptr;
-	int error = 0;
-	while ((error = getpwuid_r(userId, &pwEntry, buffer.data(), size_t(buffer.size()), &result)) == ERANGE &&
-		   buffer.size() < 1024 * 1024)
+	if (lookUpPasswordEntry(userId, &pwEntry, &buffer) == false)
 	{
-		buffer.resize(buffer.size() * 2);
-	}
-
-	if (error != 0 || result == nullptr)
-	{
-		vWarning() << "could not look up user with ID" << userId << "-" << (error != 0 ? strerror(error) : "user not found");
 		return false;
 	}
 
