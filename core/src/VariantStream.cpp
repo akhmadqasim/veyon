@@ -58,8 +58,6 @@ bool VariantStream::checkBool()
 
 bool VariantStream::checkByteArray()
 {
-	const auto pos = m_dataStream.device()->pos();
-
 	quint32 len;
 	m_dataStream >> len;
 
@@ -75,12 +73,9 @@ bool VariantStream::checkByteArray()
 		return false;
 	}
 
-	m_dataStream.device()->seek(pos);
-
-	QByteArray s;
-	m_dataStream >> s;
-
-	return m_dataStream.status() == QDataStream::Status::Ok;
+	// never seek the device while a QDataStream transaction is active
+	return m_dataStream.skipRawData(int(len)) == int(len) &&
+		   m_dataStream.status() == QDataStream::Status::Ok;
 }
 
 
@@ -114,8 +109,6 @@ bool VariantStream::checkRect()
 
 bool VariantStream::checkString()
 {
-	const auto pos = m_dataStream.device()->pos();
-
 	quint32 len;
 	m_dataStream >> len;
 
@@ -131,12 +124,9 @@ bool VariantStream::checkString()
 		return false;
 	}
 
-	m_dataStream.device()->seek(pos);
-
-	QString s;
-	m_dataStream >> s;
-
-	return m_dataStream.status() == QDataStream::Status::Ok;
+	// never seek the device while a QDataStream transaction is active
+	return m_dataStream.skipRawData(int(len)) == int(len) &&
+		   m_dataStream.status() == QDataStream::Status::Ok;
 }
 
 
