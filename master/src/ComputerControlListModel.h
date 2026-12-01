@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QAbstractListModel>
+#include <QHash>
 #include <QImage>
 
 #include "ComputerControlInterface.h"
@@ -67,9 +68,14 @@ private:
 	QString computerSortRole(const ComputerControlInterface::Pointer& controlInterface) const;
 	static QString computerStateDescription(const ComputerControlInterface::Pointer& controlInterface);
 	static QString userInformation(const ComputerControlInterface::Pointer& controlInterface);
+	QString previousUsersInformation(const ComputerControlInterface::Pointer& controlInterface) const;
 	static QString activeFeaturesInformation(const ComputerControlInterface::Pointer& controlInterface);
 
 	VeyonMaster* m_master;
+
+	// login names of the users seen per computer while running (most recent first)
+	static constexpr auto MaximumPreviousUserCount = 10;
+	QHash<NetworkObject::Uid, QStringList> m_userLoginNameHistory;
 
 	QImage m_iconHostOffline;
 	QImage m_iconHostOnline;

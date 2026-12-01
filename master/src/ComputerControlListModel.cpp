@@ -291,9 +291,23 @@ void ComputerControlListModel::updateActiveFeatures(const QModelIndex& index)
 
 void ComputerControlListModel::updateUser(const QModelIndex& index)
 {
+	auto controlInterface = computerControlInterface(index);
+	if (controlInterface.isNull() == false &&
+		controlInterface->userLoginName().isEmpty() == false &&
+		controlInterface->computer().networkObjectUid().isNull() == false)
+	{
+		// keep most recent (i.e. the current) user first
+		auto& userLoginNames = m_userLoginNameHistory[controlInterface->computer().networkObjectUid()];
+		userLoginNames.removeAll(controlInterface->userLoginName());
+		userLoginNames.prepend(controlInterface->userLoginName());
+		if (userLoginNames.size() > MaximumPreviousUserCount + 1)
+		{
+			userLoginNames.removeLast();
+		}
+	}
+
 	Q_EMIT dataChanged(index, index, {Qt::DisplayRole, Qt::ToolTipRole, Qt::SizeHintRole});
 
-	auto controlInterface = computerControlInterface(index);
 	if (controlInterface.isNull() == false)
 	{
 		m_master->computerManager().updateUser(controlInterface);
@@ -454,12 +468,17 @@ QString ComputerControlListModel::computerToolTipRole(const ComputerControlInter
 	const QString user(userInformation(controlInterface));
 	const QString features = activeFeaturesInformation(controlInterface);
 
-	if (controlInterface->state() != ComputerControlInterface::State::Connected)
+	auto toolTip = controlInterface->state() == ComputerControlInterface::State::Connected ?
+		QStringLiteral("<b>%1</b><br>%2<br>%3<br>%4<br>%5<br>%6").arg(state, name, location, host, features, user) :
+		QStringLiteral("<b>%1</b><br>%2<br>%3<br>%4").arg(state, name, location, host);
+
+	const QString previousUsers = previousUsersInformation(controlInterface);
+	if (previousUsers.isEmpty() == false)
 	{
-		return QStringLiteral("<b>%1</b><br>%2<br>%3<br>%4").arg(state, name, location, host);
+		toolTip += QStringLiteral("<br>") + previousUsers;
 	}
 
-	return QStringLiteral("<b>%1</b><br>%2<br>%3<br>%4<br>%5<br>%6").arg(state, name, location, host, features, user);
+	return toolTip;
 }
 
 
@@ -586,6 +605,23 @@ QString ComputerControlListModel::userInformation(const ComputerControlInterface
 	}
 
 	return tr("Logged on user: %1").arg(user);
+}
+
+
+
+QString ComputerControlListModel::previousUsersInformation(const ComputerControlInterface::Pointer& controlInterface) const
+{
+	auto userLoginNames = m_userLoginNameHistory.value(controlInterface->computer().networkObjectUid());
+	userLoginNames.removeAll(controlInterface->userLoginName());
+	if (userLoginNames.isEmpty())
+	{
+		return {};
+	}
+
+	userLoginNames = userLoginNames.mid(0, MaximumPreviousUserCount);
+
+	// login names are reported by remote computers and the tooltip is rendered as rich text
+	return tr("Previous logins: %1").arg(userLoginNames.join(QStringLiteral(", ")).toHtmlEscaped());
 }
 
 
