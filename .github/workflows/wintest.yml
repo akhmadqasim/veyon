@@ -21,7 +21,7 @@ jobs:
       - run: |
           cp core/src/VariantStream.h core/src/VariantStream.cpp vstest/
           cd vstest
-          for t in t3; do
+          for t in t t2 t3; do
             g++ -std=c++20 -I. $(pkg-config --cflags Qt6Core) $t.cpp VariantStream.cpp $(pkg-config --libs Qt6Core) -o $t.exe
             QT_FORCE_STDERR_LOGGING=1 ./$t.exe 2>&1; echo "exit=$?"
           done

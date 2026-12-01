@@ -22,6 +22,9 @@ QVariant VariantStream::read() // Flawfinder: ignore
 	m_dataStream.startTransaction();
 	const auto isValid = checkVariant(0);
 	m_dataStream.rollbackTransaction();
+	// rolling back marks the stream as ReadPastEnd and recent Qt versions
+	// refuse to read from a stream which is not in Ok state
+	m_dataStream.resetStatus();
 
 	if (isValid == false)
 	{
@@ -58,6 +61,8 @@ bool VariantStream::checkBool()
 
 bool VariantStream::checkByteArray()
 {
+	const auto pos = m_dataStream.device()->pos();
+
 	quint32 len;
 	m_dataStream >> len;
 
@@ -73,9 +78,12 @@ bool VariantStream::checkByteArray()
 		return false;
 	}
 
-	// never seek the device while a QDataStream transaction is active
-	return m_dataStream.skipRawData(int(len)) == int(len) &&
-		   m_dataStream.status() == QDataStream::Status::Ok;
+	m_dataStream.device()->seek(pos);
+
+	QByteArray s;
+	m_dataStream >> s;
+
+	return m_dataStream.status() == QDataStream::Status::Ok;
 }
 
 
@@ -109,6 +117,8 @@ bool VariantStream::checkRect()
 
 bool VariantStream::checkString()
 {
+	const auto pos = m_dataStream.device()->pos();
+
 	quint32 len;
 	m_dataStream >> len;
 
@@ -124,9 +134,12 @@ bool VariantStream::checkString()
 		return false;
 	}
 
-	// never seek the device while a QDataStream transaction is active
-	return m_dataStream.skipRawData(int(len)) == int(len) &&
-		   m_dataStream.status() == QDataStream::Status::Ok;
+	m_dataStream.device()->seek(pos);
+
+	QString s;
+	m_dataStream >> s;
+
+	return m_dataStream.status() == QDataStream::Status::Ok;
 }
 
 
