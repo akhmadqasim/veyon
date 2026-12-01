@@ -91,6 +91,7 @@ jobs:
           windeployqt6 --no-translations veyon-configurator.exe || true
           windeployqt6 --no-translations veyon-master.exe || true
           for f in *.exe veyon-core.dll plugins/*.dll; do ldd $f | grep -i ucrt64 | awk '{print $3}'; done | sort -u | xargs -I{} cp -n {} .
+          mkdir -p crypto && cp /ucrt64/share/qt6/plugins/crypto/libqca-ossl.dll crypto/
           ls -R .
       - uses: actions/upload-artifact@v4
         with:
