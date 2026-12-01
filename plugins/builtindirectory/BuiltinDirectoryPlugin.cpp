@@ -105,7 +105,9 @@ CommandLinePluginInterface::RunResult BuiltinDirectoryPlugin::handle_help(const 
 	{
 		printUsage(commandLineModuleName(), addCommand(), {{tr("TYPE"), {}}, {tr("NAME"), {}}}, {{tr("HOST ADDRESS"), {}}, {tr("MAC ADDRESS"), {}}, {tr("PARENT"), {}}});
 
-		printDescription(tr("Adds an object where %1 can be one of \"%2\" or \"%3\". %4 can be specified by name or UUID.").arg(tr("TYPE"), typeLocation(), typeComputer(), tr("PARENT")));
+		printDescription(tr("Adds an object where %1 can be one of \"%2\" or \"%3\". %4 can be specified by name or UUID.").arg(tr("TYPE"), typeLocation(), typeComputer(), tr("PARENT")) +
+						 QLatin1Char(' ') +
+						 tr("When adding a computer, %1 is required and has to be a location.").arg(tr("PARENT")));
 
 		printExamples(commandLineModuleName(), addCommand(), {{tr("Add a room"), {typeLocation(), exampleRoom()}}, {tr("Add a computer to room %1").arg(exampleRoom()), {typeComputer(), exampleComputer(), QStringLiteral("comp01.example.com"), QStringLiteral("11:22:33:44:55:66"), exampleRoom()}}});
 
@@ -155,9 +157,15 @@ CommandLinePluginInterface::RunResult BuiltinDirectoryPlugin::handle_add(const Q
 			hostAddress = name;
 		}
 		const auto macAddress = arguments.value(3);
-		const auto parent = findNetworkObject(arguments.value(4));
+		const auto parent = findLocation(arguments.value(4));
+		// computers without a location would be saved but never show up anywhere
+		if (parent.type() != NetworkObject::Type::Location)
+		{
+			error(tr("No valid location specified for the computer."));
+			return Failed;
+		}
 		object = NetworkObject(NetworkObject::Type::Host, name, hostAddress, macAddress,
-							   {}, NetworkObject::Uid(), parent.isValid() ? parent.uid() : NetworkObject::Uid());
+							   {}, NetworkObject::Uid(), parent.uid());
 	}
 	else
 	{
@@ -517,15 +525,22 @@ bool BuiltinDirectoryPlugin::importFile(QFile& inputFile,
 		const auto line = inputFile.readLine();
 		const auto networkObject = toNetworkObject(QString::fromUtf8(line), regExWithPlaceholders, targetLocation);
 
-		if (networkObject.isValid())
-		{
-			networkObjects[targetLocation].append(networkObject);
-		}
-		else
+		if (networkObject.isValid() == false)
 		{
 			error(tr("Error while parsing line %1.").arg(lineCount));
 			return false;
 		}
+
+		// computers without a location would be saved but never show up anywhere
+		if (networkObject.type() == NetworkObject::Type::Host && targetLocation.isEmpty())
+		{
+			error(tr("No location specified for the computer in line %1. Please specify a location via "
+					 "\"%2\" or use the %3 placeholder.")
+					  .arg(lineCount).arg(locationArgument(), QStringLiteral("%location%")));
+			return false;
+		}
+
+		networkObjects[targetLocation].append(networkObject);
 	}
 
 	ObjectManager<NetworkObject> objectManager(m_configuration.networkObjects());
@@ -630,6 +645,35 @@ NetworkObject BuiltinDirectoryPlugin::findNetworkObject(const QString& uidOrName
 	}
 
 	return objectManager.findByUid(uid);
+}
+
+
+
+NetworkObject BuiltinDirectoryPlugin::findLocation(const QString& uidOrName) const
+{
+	if (uidOrName.isEmpty())
+	{
+		return NetworkObject();
+	}
+
+	const auto object = findNetworkObject(uidOrName);
+	if (object.type() == NetworkObject::Type::Location)
+	{
+		return object;
+	}
+
+	// the name might be shared with another object, e.g. a computer
+	const auto networkObjects = m_configuration.networkObjects();
+	for (const auto& networkObjectValue : networkObjects)
+	{
+		const NetworkObject networkObject(networkObjectValue.toObject());
+		if (networkObject.type() == NetworkObject::Type::Location && networkObject.name() == uidOrName)
+		{
+			return networkObject;
+		}
+	}
+
+	return NetworkObject();
 }
 
 
