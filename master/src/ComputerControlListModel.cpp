@@ -5,6 +5,7 @@
 
 #include "ComputerControlListModel.h"
 #include "ComputerManager.h"
+#include "EnumHelper.h"
 #include "FeatureManager.h"
 #include "PlatformSessionFunctions.h"
 #include "UserConfig.h"
@@ -459,7 +460,15 @@ QString ComputerControlListModel::computerToolTipRole(const ComputerControlInter
 		return QStringLiteral("<b>%1</b><br>%2<br>%3<br>%4").arg(state, name, location, host);
 	}
 
-	return QStringLiteral("<b>%1</b><br>%2<br>%3<br>%4<br>%5<br>%6").arg(state, name, location, host, features, user);
+	auto toolTip = QStringLiteral("<b>%1</b><br>%2<br>%3<br>%4<br>%5<br>%6").arg(state, name, location, host, features, user);
+
+	const QString serverVersion = serverVersionInformation(controlInterface);
+	if (serverVersion.isEmpty() == false)
+	{
+		toolTip += QStringLiteral("<br>") + serverVersion;
+	}
+
+	return toolTip;
 }
 
 
@@ -586,6 +595,29 @@ QString ComputerControlListModel::userInformation(const ComputerControlInterface
 	}
 
 	return tr("Logged on user: %1").arg(user);
+}
+
+
+
+QString ComputerControlListModel::serverVersionInformation(const ComputerControlInterface::Pointer& controlInterface)
+{
+	// version not queried yet or not reported by old servers
+	const auto version = controlInterface->serverVersion();
+	if (version == VeyonCore::ApplicationVersion::Unknown)
+	{
+		return {};
+	}
+
+	// version not known to this (older) master
+	static const auto versionPrefix = QStringLiteral("Version_");
+	const auto versionKey = EnumHelper::toString(version);
+	if (versionKey.startsWith(versionPrefix) == false)
+	{
+		return {};
+	}
+
+	// turn enum key such as "Version_4_11" into "4.11"
+	return tr("Veyon Server version: %1").arg(versionKey.mid(versionPrefix.size()).replace(QLatin1Char('_'), QLatin1Char('.')));
 }
 
 
