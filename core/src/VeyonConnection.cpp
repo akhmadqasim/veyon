@@ -261,11 +261,8 @@ rfbBool VeyonConnection::handleSecTypeVeyon(rfbClient* client, uint32_t authSche
 		if (connection->authenticationCredentials().hasCredentials(AuthenticationCredentials::Type::PrivateKey))
 		{
 			VariantArrayMessage challengeReceiveMessage(&socketDevice);
-			const auto dbgRecv = challengeReceiveMessage.receive();
-			const auto dbgVariant = challengeReceiveMessage.read();
-			const auto challenge = dbgVariant.toByteArray();
-			vCritical() << "DBG recv" << dbgRecv << "type" << dbgVariant.typeName() << "valid" << dbgVariant.isValid()
-						<< "size" << challenge.size() << "hex" << challenge.left(64).toHex() << "str" << dbgVariant.toString().left(80);
+			challengeReceiveMessage.receive();
+			const auto challenge = challengeReceiveMessage.read().toByteArray();
 
 			if (challenge.size() != CryptoCore::ChallengeSize)
 			{
