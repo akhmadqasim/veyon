@@ -77,14 +77,17 @@ CommandLinePluginInterface::RunResult BuiltinDirectoryPlugin::handle_help(const 
 
 	if (command == importCommand())
 	{
-		printUsage(commandLineModuleName(), importCommand(), {{tr("FILE"), {}}}, {{tr("LOCATION"), locationArgument()}, {tr("FORMAT-STRING-WITH-PLACEHOLDERS"), formatArgument()}, {tr("REGULAR-EXPRESSION-WITH-PLACEHOLDER"), regexArgument()}});
+		printUsage(commandLineModuleName(), importCommand(), {{tr("FILE"), {}}}, {{tr("LOCATION"), locationArgument()}, {tr("FORMAT-STRING-WITH-PLACEHOLDERS"), formatArgument()}, {tr("REGULAR-EXPRESSION-WITH-PLACEHOLDER"), regexArgument()}, {tr("NUMBER-OF-LINES"), skipLinesArgument()}});
 
 		printDescription(tr("Imports objects from the specified text file using the given format string or "
 							"regular expression containing one or multiple placeholders. "
 							"Valid placeholders are: %1")
-							 .arg(importExportPlaceholders().join(QLatin1Char(' '))));
+							 .arg(importExportPlaceholders().join(QLatin1Char(' '))) +
+						 QLatin1Char(' ') +
+						 tr("Header lines at the beginning of the file can be skipped by specifying their number via \"%1\".")
+							 .arg(skipLinesArgument()));
 
-		printExamples(commandLineModuleName(), importCommand(), {{tr("Import simple CSV file to a single room"), {QStringLiteral("computers.csv"), locationArgument(), exampleRoom(), formatArgument(), QStringLiteral("\"%name%;%host%;%mac%\"")}}, {tr("Import CSV file with location name in first column"), {QStringLiteral("computers-with-rooms.csv"), formatArgument(), QStringLiteral("\"%location%;%name%;%mac%\"")}}, {tr("Import text file with with key/value pairs using regular expressions"), {QStringLiteral("hostlist.txt"), locationArgument(), exampleRoom(), regexArgument(), QStringLiteral("\"^NAME:(%name%:.*)\\s+HOST:(%host%:.*)$\"")}}, {tr("Import arbitrarily formatted data"), {QStringLiteral("data.txt"), regexArgument(), QStringLiteral("'^\"(%location%:[^\"]+)\";\"(%host%:[a-z\\d\\.]+)\".*$'")}}});
+		printExamples(commandLineModuleName(), importCommand(), {{tr("Import simple CSV file to a single room"), {QStringLiteral("computers.csv"), locationArgument(), exampleRoom(), formatArgument(), QStringLiteral("\"%name%;%host%;%mac%\"")}}, {tr("Import CSV file with location name in first column"), {QStringLiteral("computers-with-rooms.csv"), formatArgument(), QStringLiteral("\"%location%;%name%;%mac%\"")}}, {tr("Import CSV file with a header line"), {QStringLiteral("computers-with-header.csv"), formatArgument(), QStringLiteral("\"%location%;%name%;%mac%\""), skipLinesArgument(), QStringLiteral("1")}}, {tr("Import text file with with key/value pairs using regular expressions"), {QStringLiteral("hostlist.txt"), locationArgument(), exampleRoom(), regexArgument(), QStringLiteral("\"^NAME:(%name%:.*)\\s+HOST:(%host%:.*)$\"")}}, {tr("Import arbitrarily formatted data"), {QStringLiteral("data.txt"), regexArgument(), QStringLiteral("'^\"(%location%:[^\"]+)\";\"(%host%:[a-z\\d\\.]+)\".*$'")}}});
 
 		return NoResult;
 	}
@@ -283,6 +286,7 @@ CommandLinePluginInterface::RunResult BuiltinDirectoryPlugin::handle_import(cons
 	QString location;
 	QString formatString;
 	QString regularExpression;
+	int skipLines = 0;
 
 	for (int i = 1; i < arguments.count(); i += 2)
 	{
@@ -305,6 +309,16 @@ CommandLinePluginInterface::RunResult BuiltinDirectoryPlugin::handle_import(cons
 		{
 			regularExpression = value;
 		}
+		else if (key == skipLinesArgument())
+		{
+			bool ok = false;
+			skipLines = value.toInt(&ok);
+			if (ok == false || skipLines < 0)
+			{
+				error(tr("Invalid number of lines \"%1\".").arg(value));
+				return InvalidArguments;
+			}
+		}
 		else
 		{
 			error(tr("Unknown argument \"%1\".").arg(key));
@@ -326,7 +340,7 @@ CommandLinePluginInterface::RunResult BuiltinDirectoryPlugin::handle_import(cons
 
 	if (regularExpression.isEmpty() == false)
 	{
-		if (importFile(inputFile, regularExpression, location))
+		if (importFile(inputFile, regularExpression, location, skipLines))
 		{
 			return saveConfiguration();
 		}
@@ -504,7 +518,8 @@ CommandLinePluginInterface::RunResult BuiltinDirectoryPlugin::saveConfiguration(
 
 bool BuiltinDirectoryPlugin::importFile(QFile& inputFile,
 										const QString& regExWithPlaceholders,
-										const QString& location)
+										const QString& location,
+										int skipLines)
 {
 	int lineCount = 0;
 	QMap<QString, NetworkObjectList> networkObjects;
@@ -512,9 +527,14 @@ bool BuiltinDirectoryPlugin::importFile(QFile& inputFile,
 	{
 		++lineCount;
 
+		const auto line = inputFile.readLine();
+		if (lineCount <= skipLines)
+		{
+			continue;
+		}
+
 		auto targetLocation = location;
 
-		const auto line = inputFile.readLine();
 		const auto networkObject = toNetworkObject(QString::fromUtf8(line), regExWithPlaceholders, targetLocation);
 
 		if (networkObject.isValid())
@@ -526,6 +546,12 @@ bool BuiltinDirectoryPlugin::importFile(QFile& inputFile,
 			error(tr("Error while parsing line %1.").arg(lineCount));
 			return false;
 		}
+	}
+
+	if (lineCount < skipLines)
+	{
+		error(tr("The file contains fewer lines than the %n line(s) to skip.", nullptr, skipLines));
+		return false;
 	}
 
 	ObjectManager<NetworkObject> objectManager(m_configuration.networkObjects());

@@ -107,7 +107,7 @@ private:
 
 	CommandLinePluginInterface::RunResult saveConfiguration();
 
-	bool importFile(QFile& inputFile, const QString& regExWithVariables, const QString& location);
+	bool importFile(QFile& inputFile, const QString& regExWithVariables, const QString& location, int skipLines);
 	bool exportFile(QFile& outputFile, const QString& formatString, const QString& location);
 
 	NetworkObject findNetworkObject(const QString& uidOrName) const;
@@ -165,6 +165,11 @@ private:
 	static QString regexArgument()
 	{
 		return QStringLiteral("regex");
+	}
+
+	static QString skipLinesArgument()
+	{
+		return QStringLiteral("skip-lines");
 	}
 
 	static QString typeLocation()
