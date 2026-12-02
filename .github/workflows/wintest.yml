@@ -19,9 +19,11 @@ jobs:
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-qt6-base
       - run: |
-          cp core/src/VariantStream.h core/src/VariantStream.cpp vstest/
+          cp core/src/VariantStream.h vstest/
           cd vstest
-          for t in t t2 t3; do
-            g++ -std=c++20 -I. $(pkg-config --cflags Qt6Core) $t.cpp VariantStream.cpp $(pkg-config --libs Qt6Core) -o $t.exe
-            QT_FORCE_STDERR_LOGGING=1 ./$t.exe 2>&1; echo "exit=$?"
+          /ucrt64/share/qt6/bin/moc VariantStreamTest.cpp -o VariantStreamTest.moc || moc-qt6 VariantStreamTest.cpp -o VariantStreamTest.moc
+          for v in orig fixed; do
+            cp VariantStream.$v.cpp VariantStream.cpp
+            g++ -std=c++20 -I. $(pkg-config --cflags Qt6Core Qt6Test) VariantStreamTest.cpp VariantStream.cpp $(pkg-config --libs Qt6Core Qt6Test) -o ut_$v.exe
+            echo "== $v"; QT_FORCE_STDERR_LOGGING=1 ./ut_$v.exe 2>&1 | grep -E "PASS|FAIL|Totals|Actual|Expected" ; echo "exit_$v=${PIPESTATUS[0]}"
           done
